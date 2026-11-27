@@ -8,13 +8,19 @@ const PIX_KEY = '934890fd-f757-4745-a609-48dea7ce1cee';
 const PAPERS = { A4: { w: 210, h: 297 }, A3: { w: 297, h: 420 }, A2: { w: 420, h: 594 } };
 
 const $ = (s, el = document) => el.querySelector(s);
-const view = $('#view');
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const tick = () => new Promise((r) => setTimeout(r, 30));
 const levelTag = (l) => `<span class="tag ${l}">${LEVELS[l].label}</span>`;
+const LEVEL_KEYS = ['basico', 'medio', 'dificil'];
 
-/* ---------- cache de desenhos prontos ---------- */
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.id); toast.id = setTimeout(() => t.classList.remove('show'), 2400);
+}
+
+/* ---------- geração e cache dos desenhos prontos ---------- */
 const presetCache = new Map();
 async function runPreset(p) {
   if (presetCache.has(p.id)) return presetCache.get(p.id);
@@ -33,7 +39,7 @@ function thumbFor(p) {
   const cv = drawPreset(p, mk);
   const t = mk(400, 300);
   const ctx = t.getContext('2d');
-  ctx.fillStyle = '#efe8da'; ctx.fillRect(0, 0, 400, 300);
+  ctx.fillStyle = '#f4ead7'; ctx.fillRect(0, 0, 400, 300);
   const s = Math.min(400 / p.w, 300 / p.h);
   ctx.drawImage(cv, (400 - p.w * s) / 2, (300 - p.h * s) / 2, p.w * s, p.h * s);
   const url = t.toDataURL('image/jpeg', 0.85);
@@ -41,179 +47,140 @@ function thumbFor(p) {
   return url;
 }
 function fillThumbs(root) {
-  const imgs = [...root.querySelectorAll('img[data-thumb]')];
+  const imgs = $$('img[data-thumb]', root).filter((i) => !i.dataset.done);
   const next = () => {
     const img = imgs.shift();
     if (!img) return;
     const p = PRESETS.find((x) => x.id === img.dataset.thumb);
-    img.src = thumbFor(p);
-    setTimeout(next, 10);
+    img.src = thumbFor(p); img.dataset.done = '1';
+    setTimeout(next, 8);
   };
-  setTimeout(next, 10);
+  setTimeout(next, 8);
 }
 
-/* ---------- blocos reutilizáveis ---------- */
-function presetCard(p, withDownload) {
+/* ---------- mailto ---------- */
+const mailtoSuggest = () => `mailto:${EMAIL}?subject=${encodeURIComponent('Sugestão de imagem para o banco gratuito')}&body=${encodeURIComponent('Olá! Quero sugerir uma imagem para o banco gratuito.\n\nNível sugerido (básico, médio ou difícil):\nTítulo / descrição:\n\n(Anexe a imagem.)\nConfirmo que sou o(a) autor(a) da imagem ou que ela é livre de direitos autorais e posso autorizar o uso no projeto.')}`;
+const mailtoContact = () => `mailto:${EMAIL}?subject=${encodeURIComponent('Contato — Pinte por Números')}`;
+
+/* ---------- cartão de desenho ---------- */
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+const ICON_DL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>';
+function presetCard(p) {
   return `<article class="card">
-    <a href="#/${p.level}/${p.id}"><img class="thumb" data-thumb="${p.id}" alt="${esc(p.title)}" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></a>
+    <button class="tw" type="button" data-open="${p.id}" aria-label="Abrir ${esc(p.title)}">
+      <img class="thumb" data-thumb="${p.id}" alt="${esc(p.title)}" src="${BLANK}"><span class="hov">Ver e pintar</span>
+    </button>
     <div class="pad">${levelTag(p.level)}
       <h3>${esc(p.title)}</h3>
-      <div class="btn-row" style="display:flex;gap:8px;flex-wrap:wrap">
-        <a class="btn small" href="#/${p.level}/${p.id}">Pintar / imprimir</a>
-        ${withDownload ? `<button class="btn small ghost" data-dl="${p.id}">Baixar PNG</button>` : ''}
+      <div class="meta">~${p.K} cores · papel ${LEVELS[p.level].paper}</div>
+      <div class="row">
+        <button class="btn small" type="button" data-open="${p.id}">Pintar / imprimir</button>
+        <button class="btn small ghost" type="button" data-dl="${p.id}">${ICON_DL} PNG</button>
       </div>
     </div></article>`;
 }
 
-function mailtoSuggest() {
-  const subject = encodeURIComponent('Sugestão de imagem para o banco gratuito');
-  const body = encodeURIComponent('Olá! Quero sugerir uma imagem para o banco gratuito.\n\nNível sugerido (básico, médio ou difícil):\nTítulo / descrição:\n\n(Anexe a imagem.)\nConfirmo que sou o(a) autor(a) da imagem ou que ela é livre de direitos autorais e posso autorizar o uso no projeto.');
-  return `mailto:${EMAIL}?subject=${subject}&body=${body}`;
-}
-
-function supportBlock() {
-  return `<section class="support" id="apoie">
-    <div>
-      <h2>Download gratuito. Apoio é opcional.</h2>
-      <p>Todas as pinturas do banco são <b>grátis</b> para baixar e imprimir. Se o projeto te ajudou e você quiser contribuir com um valor simbólico para mantê-lo no ar, envie um <b>Pix</b>. O valor é livre.</p>
-      <p>Também quer <b>sugerir imagens</b> para o nosso banco gratuito (básico, médio ou difícil)? Mande por e-mail para <a href="${mailtoSuggest()}"><b>${EMAIL}</b></a>.</p>
-      <div class="keybox"><span id="pixKey">${PIX_KEY}</span><button class="btn small" id="copyPix" type="button">Copiar chave Pix</button></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <a class="btn teal small" href="${mailtoSuggest()}">Sugerir uma imagem</a>
-        <a class="btn ghost small" href="mailto:${EMAIL}?subject=${encodeURIComponent('Contato — Pinte por Números')}">Falar com a gente</a>
-      </div>
-    </div>
-    <div class="pix"><img src="assets/pix-qr.jpg" alt="QR Code Pix — Inter. Informe o valor na hora de pagar."><small>Escaneie no app do seu banco e informe o valor.</small></div>
-  </section>`;
-}
-function wireSupport(root) {
-  const b = $('#copyPix', root);
-  if (!b) return;
-  b.onclick = async () => {
-    try { await navigator.clipboard.writeText(PIX_KEY); b.textContent = 'Chave copiada!'; }
-    catch { const r = document.createRange(); r.selectNodeContents($('#pixKey', root)); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Selecionada — copie'; }
-    setTimeout(() => (b.textContent = 'Copiar chave Pix'), 2200);
+/* ---------- carrossel ---------- */
+function initCarousel(root) {
+  const track = $('.car-track', root), dotsEl = $('.dots', root);
+  const [prev, next] = $$('.car-arrows button', root);
+  const slides = () => [...track.children];
+  const step = () => { const s = slides()[0]; return s ? s.getBoundingClientRect().width + 20 : 300; };
+  const update = () => {
+    const max = track.scrollWidth - track.clientWidth - 2;
+    prev.disabled = track.scrollLeft <= 2; next.disabled = track.scrollLeft >= max;
+    const idx = Math.round(track.scrollLeft / step());
+    $$('button', dotsEl).forEach((d, i) => d.classList.toggle('on', i === idx));
   };
-}
-
-/* ---------- páginas ---------- */
-function pageHome() {
-  view.innerHTML = `<div class="wrap">
-    <section class="hero">
-      <h1>Transforme qualquer imagem em uma<br><em style="color:var(--coral)">pintura numerada</em>.</h1>
-      <p class="lead">Envie uma foto e receba o desenho todo traçado com números, mais o gabarito de cores com sugestões de tintas (tinta comum, Acrilex e guache). Ou escolha um desenho pronto, do básico ao difícil. Tudo grátis, para imprimir em casa.</p>
-      <div class="actions"><a class="btn" href="#/criar">Criar a minha pintura</a><a class="btn ghost" href="#/basico">Ver desenhos prontos</a></div>
-    </section>
-    <section class="block"><h2>Como funciona</h2>
-      <ol class="steps">
-        <li><b>Escolha</b><br>Envie sua imagem ou abra um desenho do banco gratuito.</li>
-        <li><b>A gente numera</b><br>As cores são simplificadas e cada região recebe um número.</li>
-        <li><b>Imprima</b><br>Tamanho de papel, tipo de papel e configurações de impressão recomendados.</li>
-        <li><b>Pinte</b><br>Gabarito com código das cores e sugestão de tinta e mistura.</li>
-      </ol>
-    </section>
-    <section class="block"><h2>Escolha o seu nível</h2>
-      <div class="grid cols3">
-        ${['basico', 'medio', 'dificil'].map((l) => `<a class="card" href="#/${l}" style="text-decoration:none;color:inherit"><div class="pad">${levelTag(l)}<h3 style="margin-top:8px">Nível ${LEVELS[l].label.toLowerCase()}</h3><p>${LEVELS[l].desc}</p><p><b>~${LEVELS[l].K} cores</b></p></div></a>`).join('')}
-      </div>
-    </section>
-    <section class="block">${supportBlock()}</section>
-  </div>`;
-  wireSupport(view);
-}
-
-function pageLevel(level) {
-  const L = LEVELS[level];
-  const list = PRESETS.filter((p) => p.level === level);
-  view.innerHTML = `<div class="wrap"><section class="hero" style="padding-bottom:8px">
-    ${levelTag(level)}<h1 style="margin-top:10px">Nível ${L.label.toLowerCase()}</h1><p class="lead">${L.desc}</p></section>
-    <section class="block" style="padding-top:20px"><div class="grid cols3">${list.map((p) => presetCard(p, true)).join('')}</div>
-    <p class="fine">Quer outro tema? <a href="#/criar">Crie a sua</a> ou <a href="${mailtoSuggest()}">sugira uma imagem</a> para o banco.</p></section></div>`;
-  fillThumbs(view);
-  wireDownloads(view);
-}
-
-function pageDownload() {
-  view.innerHTML = `<div class="wrap"><section class="hero" style="padding-bottom:8px"><h1>Download gratuito</h1>
-    <p class="lead">Baixe o desenho numerado em PNG ou abra para imprimir com o gabarito de cores (use “Salvar como PDF” na janela de impressão).</p></section>
-    ${['basico', 'medio', 'dificil'].map((l) => `<section class="block" style="padding:24px 0"><h2>Nível ${LEVELS[l].label.toLowerCase()}</h2><div class="grid cols3">${PRESETS.filter((p) => p.level === l).map((p) => presetCard(p, true)).join('')}</div></section>`).join('')}
-    <section class="block">${supportBlock()}</section></div>`;
-  fillThumbs(view);
-  wireDownloads(view);
-  wireSupport(view);
-}
-
-function wireDownloads(root) {
-  root.querySelectorAll('[data-dl]').forEach((b) => {
-    b.onclick = async () => {
-      const p = PRESETS.find((x) => x.id === b.dataset.dl);
-      const old = b.textContent; b.textContent = 'Gerando…'; b.disabled = true;
-      const { res } = await runPreset(p);
-      const { canvas } = renderLineArt(res, scaleFor(res), mk);
-      downloadCanvas(canvas, `pintura-numerada-${p.id}.png`);
-      b.textContent = old; b.disabled = false;
-    };
+  const buildDots = () => {
+    dotsEl.innerHTML = slides().map((_, i) => `<button type="button" aria-label="Ir para o item ${i + 1}"></button>`).join('');
+    $$('button', dotsEl).forEach((d, i) => (d.onclick = () => track.scrollTo({ left: i * step() })));
+    update();
+  };
+  prev.onclick = () => track.scrollBy({ left: -step() });
+  next.onclick = () => track.scrollBy({ left: step() });
+  track.addEventListener('scroll', () => requestAnimationFrame(update), { passive: true });
+  track.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') { e.preventDefault(); track.scrollBy({ left: step() }); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); track.scrollBy({ left: -step() }); }
   });
+  addEventListener('resize', update);
+  return { set(html) { track.innerHTML = html; track.scrollTo({ left: 0, behavior: 'auto' }); buildDots(); fillThumbs(track); } };
 }
 
-async function pagePreset(level, id) {
-  const p = PRESETS.find((x) => x.id === id && x.level === level);
-  if (!p) return pageLevel(level);
-  view.innerHTML = `<div class="wrap"><a class="back" href="#/${level}">← Voltar ao nível ${LEVELS[level].label.toLowerCase()}</a><div class="loading"><div class="spinner"></div>Gerando a pintura…</div></div>`;
-  const { res, original } = await runPreset(p);
-  const el = buildResult({ title: p.title, level, res, original });
-  view.innerHTML = `<div class="wrap"><a class="back" href="#/${level}">← Voltar ao nível ${LEVELS[level].label.toLowerCase()}</a></div>`;
-  view.appendChild(el);
+function filterBar(el, onPick, withAll = true) {
+  const opts = [...(withAll ? [['todos', 'Todos']] : []), ...LEVEL_KEYS.map((l) => [l, LEVELS[l].label])];
+  el.innerHTML = opts.map(([k, t]) => `<button type="button" class="chipbtn" data-f="${k}" aria-pressed="false">${t}</button>`).join('');
+  const set = (k) => { $$('button', el).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === k))); onPick(k); };
+  el.addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (b) set(b.dataset.f); });
+  set('todos');
+  return set;
 }
 
-/* ---------- criar a sua ---------- */
-function pageCreate() {
-  view.innerHTML = `<div class="wrap"><section class="hero" style="padding-bottom:12px"><h1>Criar a sua pintura</h1>
-    <p class="lead">Envie uma imagem (foto, desenho, logo). Imagens com formas bem definidas e bom contraste funcionam melhor.</p></section>
-    <label class="drop" id="drop" for="file"><strong>Toque aqui ou arraste uma imagem</strong><small>JPG, PNG ou WebP · fica só no seu aparelho</small></label>
-    <input id="file" type="file" accept="image/*" hidden>
-    <div class="opts">
-      <label>Nível de detalhe<select id="lvl">${Object.entries(LEVELS).map(([k, v]) => `<option value="${k}" ${k === 'medio' ? 'selected' : ''}>${v.label} (~${v.K} cores)</option>`).join('')}</select></label>
-      <label>Número de cores: <span id="kOut">${LEVELS.medio.K}</span><input id="k" type="range" min="4" max="32" value="${LEVELS.medio.K}"></label>
-    </div>
-    <p class="fine">Dica: use as cores para ajustar. Menos cores = mais simples de pintar. O nível define também o tamanho mínimo das regiões.</p>
-    <div id="out"></div>
-    <section class="block">${supportBlock()}</section></div>`;
-  wireSupport(view);
-  const lvl = $('#lvl'), k = $('#k'), kOut = $('#kOut'), file = $('#file'), drop = $('#drop'), out = $('#out');
-  let current = null;
-  lvl.onchange = () => { k.value = LEVELS[lvl.value].K; kOut.textContent = k.value; if (current) run(current); };
-  k.oninput = () => { kOut.textContent = k.value; };
-  k.onchange = () => { if (current) run(current); };
-  file.onchange = () => { if (file.files[0]) { current = file.files[0]; run(current); } };
-  ['dragenter', 'dragover'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.add('over'); }));
-  ['dragleave', 'drop'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.remove('over'); }));
-  drop.addEventListener('drop', (ev) => { const f = ev.dataTransfer.files[0]; if (f && f.type.startsWith('image/')) { current = f; run(f); } });
-
-  async function run(f) {
-    out.innerHTML = `<div class="loading"><div class="spinner"></div>Convertendo… imagens grandes podem levar alguns segundos.</div>`;
-    await tick();
-    try {
-      const L = LEVELS[lvl.value];
-      const bmp = await createImageBitmap(f);
-      const s = Math.min(1, L.side / Math.max(bmp.width, bmp.height));
-      const w = Math.max(50, Math.round(bmp.width * s)), h = Math.max(50, Math.round(bmp.height * s));
-      const cv = mk(w, h), ctx = cv.getContext('2d', { willReadFrequently: true });
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(bmp, 0, 0, w, h);
-      const img = ctx.getImageData(0, 0, w, h);
-      await tick();
-      const res = generate(img.data, w, h, { ...L, K: Number(k.value) });
-      out.innerHTML = '';
-      out.appendChild(buildResult({ title: 'Minha pintura numerada', level: lvl.value, res, original: cv, custom: true }));
-      out.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } catch (e) {
-      console.error(e);
-      out.innerHTML = `<div class="warn">Não consegui abrir essa imagem. Tente um JPG ou PNG.</div>`;
-    }
-  }
+/* ---------- hero: comparador ---------- */
+async function initCompare() {
+  const p = PRESETS.find((x) => x.id === 'girassol');
+  const stage = $('#cmpStage'), handle = $('#cmpHandle');
+  try {
+    const { res } = await runPreset(p);
+    const sc = Math.min(1.6, 1000 / Math.max(res.w, res.h));
+    const a = renderLineArt(res, sc, mk).canvas, b = renderPreview(res, sc, mk);
+    const c1 = mk(a.width, a.height); c1.getContext('2d').drawImage(a, 0, 0);
+    const c2 = mk(b.width, b.height); c2.getContext('2d').drawImage(b, 0, 0); c2.classList.add('top-c');
+    stage.insertBefore(c1, stage.firstChild); stage.insertBefore(c2, c1.nextSibling);
+    $('#cmpSkel').remove();
+    const setPos = (pct) => { pct = Math.max(0, Math.min(100, pct)); c2.style.clipPath = `inset(0 0 0 ${pct}%)`; handle.style.left = pct + '%'; };
+    setPos(50);
+    let drag = false;
+    const move = (e) => { const r = stage.getBoundingClientRect(); setPos(((e.clientX - r.left) / r.width) * 100); };
+    stage.addEventListener('pointerdown', (e) => { drag = true; stage.setPointerCapture(e.pointerId); move(e); });
+    stage.addEventListener('pointermove', (e) => { if (drag) move(e); });
+    stage.addEventListener('pointerup', () => (drag = false));
+    stage.addEventListener('pointercancel', () => (drag = false));
+    // pequena animação de convite
+    let t = 0; const anim = setInterval(() => { t += 0.12; setPos(50 + Math.sin(t) * 30); if (t > 6.3) { clearInterval(anim); setPos(50); } }, 30);
+    stage.addEventListener('pointerdown', () => clearInterval(anim), { once: true });
+  } catch (e) { console.error(e); const s = $('#cmpSkel'); if (s) s.textContent = 'Exemplo indisponível'; }
 }
 
-/* ---------- resultado (compartilhado) ---------- */
+/* ---------- passo a passo ---------- */
+const I = {
+  pick: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg>',
+  num: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 9.5 12 8v8"/></svg>',
+  print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/></svg>',
+  paint: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20c3 0 4-1.5 4-3a2.5 2.5 0 0 0-2.5-2.5C4 14.5 4 16 4 17.5V20Zm5-6 9-9a2.1 2.1 0 0 1 3 3l-9 9"/></svg>',
+  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>',
+  sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>',
+};
+const STEPS = {
+  pronto: [
+    [I.pick, 'Escolha um desenho', 'Na seção <a href="#exemplos">Exemplos</a>, navegue pelo carrossel ou filtre por nível e clique no desenho que gostar.'],
+    [I.num, 'Veja o numerado', 'Alterne entre desenho numerado, resultado final e gabarito de cores com sugestões de tinta e mistura.'],
+    [I.print, 'Baixe ou imprima', 'Escolha o papel (A4, A3 ou A2), baixe o PNG ou use “Imprimir / Salvar PDF”. Imprima em 100%.'],
+    [I.paint, 'Pinte!', 'Siga o gabarito: cada número tem uma cor. Comece pelas áreas claras e termine pelos detalhes.'],
+  ],
+  meu: [
+    [I.up, 'Envie a imagem', 'Na seção <a href="#criar">Criar a sua</a>, toque na área pontilhada ou arraste uma foto. Ela não sai do seu aparelho.'],
+    [I.sliders, 'Ajuste o detalhe', 'Escolha o nível e o número de cores. Menos cores deixam a pintura mais simples.'],
+    [I.num, 'Confira o resultado', 'O site traça as regiões, coloca os números e monta o gabarito de cores.'],
+    [I.print, 'Imprima e pinte', 'Baixe, imprima em 100% e pinte seguindo as sugestões de tinta do gabarito.'],
+  ],
+};
+function renderSteps(mode) {
+  $('#steps').innerHTML = STEPS[mode].map(([ico, h, p]) => `<li><div class="ico">${ico}</div><h3>${h}</h3><p>${p}</p></li>`).join('');
+}
+
+/* ---------- materiais ---------- */
+const MATERIAIS = [
+  ['Tinta comum', ['#e4572e', '#f4b942', '#1b998b'], 'Tinta de parede ou látex', 'Ótima para telas grandes e murais. As cores são misturadas com branco ou preto, e o gabarito indica a proporção aproximada.', 'Papel/tela firme'],
+  ['Acrilex', ['#c0392b', '#2e86c1', '#f1c40f'], 'Tinta acrílica e guache escolar', 'Fácil de encontrar em papelaria. O gabarito sugere a cor mais próxima do catálogo e quanto misturar quando não houver.', 'Papel 180–240 g/m²'],
+  ['Guache', ['#8e44ad', '#16a085', '#e67e22'], 'Cobertura boa, seca fosco', 'Perfeito para crianças e iniciantes. Lave os pincéis entre as cores e teste a mistura numa folha à parte.', 'Papel 180–240 g/m²'],
+  ['Pincéis', ['#5b3a6b', '#25222b', '#a3361b'], 'Chato e redondo', 'Básico: chato nº 10–12 e redondo nº 6. Médio: chato nº 8–10 e redondo nº 4 e 2. Difícil: redondo nº 2, nº 0 e um liner.', 'Escolha pelo nível'],
+  ['Lápis e canetinha', ['#27ae60', '#f39c12', '#3498db'], 'Alternativa sem sujeira', 'Funcionam bem em sulfite 75–90 g/m². Use as cores do gabarito como guia e pinte do claro para o escuro.', 'Sulfite comum'],
+];
+const matCard = ([t, sw, sub, p, small]) => `<article class="mat"><div class="sw-row">${sw.map((c) => `<i style="background:${c}"></i>`).join('')}</div><h3>${t}</h3><strong style="color:#f6efe2">${sub}</strong><p>${p}</p><small>${small}</small></article>`;
+
+/* ---------- download ---------- */
 const scaleFor = (res) => Math.min(3, Math.max(1.5, 2200 / Math.max(res.w, res.h)));
 function downloadCanvas(cv, name) {
   cv.toBlob((b) => {
@@ -221,12 +188,50 @@ function downloadCanvas(cv, name) {
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }, 'image/png');
 }
+async function downloadPreset(btn) {
+  const p = PRESETS.find((x) => x.id === btn.dataset.dl);
+  const old = btn.innerHTML; btn.textContent = 'Gerando…'; btn.disabled = true;
+  try {
+    const { res } = await runPreset(p);
+    downloadCanvas(renderLineArt(res, scaleFor(res), mk).canvas, `pintura-numerada-${p.id}.png`);
+    toast('Download iniciado: ' + p.title);
+  } catch (e) { console.error(e); toast('Não foi possível gerar o arquivo'); }
+  btn.innerHTML = old; btn.disabled = false;
+}
 
+/* ---------- modal ---------- */
+const modal = $('#modal'), modalBody = $('#modalBody');
+let lastFocus = null;
+function openModal(node) {
+  lastFocus = document.activeElement;
+  modalBody.innerHTML = ''; modalBody.appendChild(node);
+  modal.classList.add('open'); document.body.classList.add('lock'); modal.scrollTop = 0;
+  $('#modalClose').focus();
+}
+function closeModal() {
+  modal.classList.remove('open'); document.body.classList.remove('lock'); modalBody.innerHTML = '';
+  if (lastFocus && lastFocus.focus) lastFocus.focus();
+}
+async function openPreset(id) {
+  const p = PRESETS.find((x) => x.id === id);
+  const l = document.createElement('div');
+  l.innerHTML = '<div class="loading"><div class="spinner"></div>Gerando a pintura…</div>';
+  openModal(l);
+  try {
+    const { res, original } = await runPreset(p);
+    if (!modal.classList.contains('open')) return;
+    modalBody.innerHTML = ''; modalBody.appendChild(buildResult({ title: p.title, level: p.level, res, original }));
+  } catch (e) { console.error(e); l.innerHTML = '<div class="warn">Não foi possível gerar este desenho.</div>'; }
+}
+$('#modalClose').onclick = closeModal;
+modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.classList.contains('open')) closeModal(); });
+
+/* ---------- resultado ---------- */
 function paperGeom(res, paper) {
   const P = PAPERS[paper], land = res.w > res.h;
   const pw = land ? P.h : P.w, ph = land ? P.w : P.h;
-  const mmPerPx = Math.min((pw - 20) / res.w, (ph - 20) / res.h);
-  return { pw, ph, land, mmPerPx };
+  return { pw, ph, land, mmPerPx: Math.min((pw - 20) / res.w, (ph - 20) / res.h) };
 }
 
 function legendTable(res) {
@@ -261,52 +266,51 @@ function adviceHtml(res, level, paper, minFont) {
 }
 
 function buildResult({ title, level, res, original, custom }) {
-  const state = { paper: LEVELS[level].paper, tab: 'line' };
+  const state = { paper: LEVELS[level].paper };
   const line = renderLineArt(res, scaleFor(res), mk);
   const prev = renderPreview(res, scaleFor(res), mk);
   const el = document.createElement('div');
-  el.className = 'wrap result';
+  el.className = 'result';
   el.innerHTML = `<h2>${esc(title)}</h2>
     <div class="chips"><span class="chip">${res.palette.length} cores</span><span class="chip">${res.regions} regiões</span>${levelTag(level)}</div>
     <div class="res-grid">
       <div>
         <div class="tabs" role="tablist">
-          <button data-t="line" class="on">Desenho numerado</button>
-          <button data-t="prev">Resultado final</button>
-          ${custom ? '<button data-t="orig">Imagem original</button>' : ''}
+          <button type="button" data-t="line" class="on">Desenho numerado</button>
+          <button type="button" data-t="prev">Resultado final</button>
+          ${custom ? '<button type="button" data-t="orig">Imagem original</button>' : ''}
         </div>
-        <div class="stage" id="stage"></div>
+        <div class="stage" data-role="stage"></div>
       </div>
       <aside>
         <div class="panel"><h3>Imprimir e baixar</h3>
-          <label style="display:grid;gap:6px;font-weight:600;font-size:.9rem;margin-bottom:12px">Tamanho do papel
-            <select id="paper"><option value="A4">A4 (21 × 29,7 cm)</option><option value="A3">A3 (29,7 × 42 cm)</option><option value="A2">A2 (42 × 59,4 cm) — pôster</option></select></label>
+          <label style="display:grid;gap:6px;font-weight:700;font-size:.9rem;margin-bottom:12px">Tamanho do papel
+            <select data-role="paper"><option value="A4">A4 (21 × 29,7 cm)</option><option value="A3">A3 (29,7 × 42 cm)</option><option value="A2">A2 (42 × 59,4 cm) — pôster</option></select></label>
           <div class="btn-col">
-            <button class="btn" id="print">Imprimir / Salvar PDF</button>
-            <button class="btn ghost small" id="dlLine">Baixar desenho (PNG)</button>
-            <button class="btn ghost small" id="dlPrev">Baixar resultado final (PNG)</button>
+            <button type="button" class="btn" data-role="print">Imprimir / Salvar PDF</button>
+            <button type="button" class="btn ghost small" data-role="dlLine">Baixar desenho (PNG)</button>
+            <button type="button" class="btn ghost small" data-role="dlPrev">Baixar resultado final (PNG)</button>
           </div></div>
-        <div class="panel" id="advice"></div>
+        <div class="panel" data-role="advice"></div>
       </aside>
     </div>
-    <section class="legend"><h2>Gabarito de cores</h2>${legendTable(res)}</section>
-    <section class="block" style="padding-bottom:0">${supportBlock()}</section>`;
-  const stage = $('#stage', el);
+    <section class="legend"><h2>Gabarito de cores</h2>${legendTable(res)}</section>`;
+  const stage = $('[data-role=stage]', el);
   const show = (t) => {
-    state.tab = t; stage.innerHTML = '';
+    stage.innerHTML = '';
     const src = t === 'line' ? line.canvas : t === 'prev' ? prev : original;
     const c = mk(src.width, src.height); c.getContext('2d').drawImage(src, 0, 0);
     stage.appendChild(c);
-    el.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+    $$('.tabs button', el).forEach((b) => b.classList.toggle('on', b.dataset.t === t));
   };
-  el.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => show(b.dataset.t)));
-  const paperSel = $('#paper', el);
+  $$('.tabs button', el).forEach((b) => (b.onclick = () => show(b.dataset.t)));
+  const paperSel = $('[data-role=paper]', el);
   paperSel.value = state.paper;
-  const refresh = () => { $('#advice', el).innerHTML = `<h3>Recomendações de impressão</h3>${adviceHtml(res, level, state.paper, line.minFont)}`; };
+  const refresh = () => { $('[data-role=advice]', el).innerHTML = `<h3>Recomendações de impressão</h3>${adviceHtml(res, level, state.paper, line.minFont)}`; };
   paperSel.onchange = () => { state.paper = paperSel.value; refresh(); };
-  $('#dlLine', el).onclick = () => downloadCanvas(line.canvas, 'pintura-numerada.png');
-  $('#dlPrev', el).onclick = () => downloadCanvas(prev, 'pintura-resultado-final.png');
-  $('#print', el).onclick = () => {
+  $('[data-role=dlLine]', el).onclick = () => { downloadCanvas(line.canvas, 'pintura-numerada.png'); toast('Download iniciado'); };
+  $('[data-role=dlPrev]', el).onclick = () => { downloadCanvas(prev, 'pintura-resultado-final.png'); toast('Download iniciado'); };
+  $('[data-role=print]', el).onclick = () => {
     const g = paperGeom(res, state.paper);
     $('#page-style').textContent = `@page { size: ${g.pw}mm ${g.ph}mm; margin: 10mm; }`;
     const artH = g.ph - 22;
@@ -314,25 +318,115 @@ function buildResult({ title, level, res, original, custom }) {
       <section class="pp"><h2>${esc(title)} — gabarito de cores</h2>${legendTable(res)}</section>`;
     setTimeout(() => window.print(), 150);
   };
-  show('line'); refresh(); wireSupport(el);
+  show('line'); refresh();
   return el;
 }
 
-/* ---------- roteador ---------- */
-const nav = $('#nav'), menuBtn = $('#menuBtn');
-menuBtn.onclick = () => { const o = nav.classList.toggle('open'); menuBtn.setAttribute('aria-expanded', o); };
+/* ---------- criar a sua ---------- */
+function initCreate() {
+  const lvl = $('#lvl'), k = $('#k'), kOut = $('#kOut'), file = $('#file'), drop = $('#drop'), out = $('#out');
+  lvl.innerHTML = Object.entries(LEVELS).map(([key, v]) => `<option value="${key}" ${key === 'medio' ? 'selected' : ''}>${v.label} (~${v.K} cores)</option>`).join('');
+  k.value = LEVELS.medio.K; kOut.textContent = k.value;
+  let current = null;
+  lvl.onchange = () => { k.value = LEVELS[lvl.value].K; kOut.textContent = k.value; if (current) run(current); };
+  k.oninput = () => { kOut.textContent = k.value; };
+  k.onchange = () => { if (current) run(current); };
+  file.onchange = () => { if (file.files[0]) { current = file.files[0]; run(current); } };
+  drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } });
+  ['dragenter', 'dragover'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (ev) => { const f = ev.dataTransfer.files[0]; if (f && f.type.startsWith('image/')) { current = f; run(f); } });
 
-async function route() {
-  const [, r = 'inicio', id] = (location.hash || '#/inicio').split('/');
-  nav.classList.remove('open');
-  nav.querySelectorAll('a').forEach((a) => a.classList.toggle('active', a.dataset.r === r));
-  if (r === 'criar') pageCreate();
-  else if (LEVELS[r] && id) await pagePreset(r, id);
-  else if (LEVELS[r]) pageLevel(r);
-  else if (r === 'download') pageDownload();
-  else pageHome();
-  window.scrollTo(0, 0);
-  if (r === 'inicio' || !r) fillThumbs(view);
+  async function run(f) {
+    out.innerHTML = '<div class="loading"><div class="spinner"></div>Convertendo… imagens grandes podem levar alguns segundos.</div>';
+    out.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    await tick();
+    try {
+      const L = LEVELS[lvl.value];
+      const bmp = await createImageBitmap(f);
+      const s = Math.min(1, L.side / Math.max(bmp.width, bmp.height));
+      const w = Math.max(50, Math.round(bmp.width * s)), h = Math.max(50, Math.round(bmp.height * s));
+      const cv = mk(w, h), ctx = cv.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(bmp, 0, 0, w, h);
+      const img = ctx.getImageData(0, 0, w, h);
+      await tick();
+      const res = generate(img.data, w, h, { ...L, K: Number(k.value) });
+      out.innerHTML = '<div style="height:36px"></div>';
+      out.appendChild(buildResult({ title: 'Minha pintura numerada', level: lvl.value, res, original: cv, custom: true }));
+      out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) {
+      console.error(e);
+      out.innerHTML = '<div class="warn">Não consegui abrir essa imagem. Tente um JPG ou PNG.</div>';
+    }
+  }
 }
-addEventListener('hashchange', route);
-route();
+
+/* ---------- inicialização ---------- */
+function init() {
+  // textos dos níveis, e-mails e Pix
+  LEVEL_KEYS.forEach((l) => { $('#lv-' + l).textContent = LEVELS[l].desc + ` Cerca de ${LEVELS[l].K} cores.`; });
+  $('#pixKey').textContent = PIX_KEY;
+  $$('#suggestLink, #suggestBtn').forEach((a) => (a.href = mailtoSuggest()));
+  $('#contactBtn').href = mailtoContact(); $('#footMail').href = mailtoContact();
+  const cm = $('#creditMail'); cm.href = mailtoContact(); cm.textContent = EMAIL;
+  $('#copyPix').onclick = async (e) => {
+    const b = e.currentTarget;
+    try { await navigator.clipboard.writeText(PIX_KEY); b.textContent = 'Chave copiada!'; toast('Chave Pix copiada'); }
+    catch { const r = document.createRange(); r.selectNodeContents($('#pixKey')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Selecionada: copie'; }
+    setTimeout(() => (b.textContent = 'Copiar chave Pix'), 2200);
+  };
+
+  // menu
+  const nav = $('#nav'), menuBtn = $('#menuBtn');
+  const setMenu = (o) => { nav.classList.toggle('open', o); menuBtn.setAttribute('aria-expanded', String(o)); };
+  menuBtn.onclick = () => setMenu(!nav.classList.contains('open'));
+  nav.addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
+
+  // topo com sombra + voltar ao topo
+  const topbar = $('#top'), totop = $('#toTop');
+  const onScroll = () => { topbar.classList.toggle('scrolled', scrollY > 8); totop.classList.toggle('show', scrollY > 700); };
+  addEventListener('scroll', onScroll, { passive: true }); onScroll();
+  totop.onclick = () => scrollTo({ top: 0 });
+
+  // menu ativo por seção
+  if ('IntersectionObserver' in window) {
+    const links = $$('#nav a[data-s]');
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((en) => { if (en.isIntersecting) { const s = en.target.dataset.s; links.forEach((a) => a.classList.toggle('active', a.dataset.s === s)); } });
+    }, { rootMargin: '-45% 0px -50% 0px' });
+    $$('section[data-s]').forEach((s) => io.observe(s));
+    const rv = new IntersectionObserver((entries) => entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('in'); rv.unobserve(en.target); } }), { threshold: 0.08 });
+    $$('.reveal').forEach((r) => rv.observe(r));
+  } else $$('.reveal').forEach((r) => r.classList.add('in'));
+
+  // passo a passo
+  renderSteps('pronto');
+  $('#modeTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-m]'); if (!b) return;
+    $$('#modeTabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    renderSteps(b.dataset.m);
+  });
+
+  // carrossel de exemplos
+  const exCar = initCarousel($('#exCar'));
+  const setEx = filterBar($('#exFilters'), (f) => exCar.set(PRESETS.filter((p) => f === 'todos' || p.level === f).map(presetCard).join('')));
+  $$('[data-filter]').forEach((a) => a.addEventListener('click', () => setEx(a.dataset.filter)));
+
+  // carrossel de materiais
+  initCarousel($('#matCar')).set(MATERIAIS.map(matCard).join(''));
+
+  // downloads
+  const grid = $('#dlGrid');
+  filterBar($('#dlFilters'), (f) => { grid.innerHTML = PRESETS.filter((p) => f === 'todos' || p.level === f).map(presetCard).join(''); fillThumbs(grid); });
+
+  // cliques em cartões (delegação)
+  document.addEventListener('click', (e) => {
+    const o = e.target.closest('[data-open]'); if (o) { openPreset(o.dataset.open); return; }
+    const d = e.target.closest('[data-dl]'); if (d) downloadPreset(d);
+  });
+
+  initCreate();
+  initCompare();
+}
+init();
