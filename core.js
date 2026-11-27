@@ -14,6 +14,12 @@ export const LEVELS = {
     label: 'Difícil', K: 18, side: 1200, rMin: 0.0085, minArea: 0.0004, blur: 1, modePasses: 1,
     paper: 'A3', desc: 'Muito detalhe e muitas cores. Melhor em A3 e com pincel de detalhe.',
   },
+  // estilo "kit comercial": alta resolução, muitas cores e regiões pequenas. Use em A2/A3 ou tela.
+  detalhado: {
+    label: 'Detalhado', K: 24, side: 1900, rMin: 0.0034, minArea: 0.00004, blur: 0, modePasses: 1,
+    paper: 'A2', desc: 'Estilo kit de pintura numerada: 24 cores, manchas orgânicas, linhas finas e números miúdos. Para A2, A3 ou tela.',
+    upscale: 4, minFontFrac: 0.0046, maxFontFrac: 0.0095, lineFrac: 0.0008, lineColor: '#7a7a7a', numColor: '#6a6a6a',
+  },
 };
 
 function mulberry32(a) {
@@ -366,5 +372,5 @@ export function generate(rgba, w, h, params) {
       }
     }
   }
-  return { w, h, labels: outLabels, palette, numbers, regions: n, rMin };
+  return { w, h, labels: outLabels, palette, numbers, regions: n, rMin, minFontFrac: params.minFontFrac || 0, maxFontFrac: params.maxFontFrac || 0.03, lineFrac: params.lineFrac || 1 / 800, lineColor: params.lineColor, numColor: params.numColor };
 }

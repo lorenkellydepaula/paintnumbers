@@ -60,6 +60,7 @@ function fillThumbs(root) {
 
 /* ---------- mailto ---------- */
 const mailtoSuggest = () => `mailto:${EMAIL}?subject=${encodeURIComponent('Sugestão de imagem para o banco gratuito')}&body=${encodeURIComponent('Olá! Quero sugerir uma imagem para o banco gratuito.\n\nNível sugerido (básico, médio ou difícil):\nTítulo / descrição:\n\n(Anexe a imagem.)\nConfirmo que sou o(a) autor(a) da imagem ou que ela é livre de direitos autorais e posso autorizar o uso no projeto.')}`;
+const mailtoBank = ({ title, level, fileName }) => `mailto:${EMAIL}?subject=${encodeURIComponent('Sugestão de imagem para o banco gratuito' + (title ? ': ' + title : ''))}&body=${encodeURIComponent(`Olá! Quero sugerir esta imagem para o banco gratuito.\n\nTítulo: ${title || '(sem título)'}\nNível sugerido: ${level}\nArquivo: ${fileName || '(anexe a imagem)'}\n\n(Anexe a imagem a este e-mail.)\nConfirmo que sou o(a) autor(a) da imagem ou que ela é livre de direitos autorais e posso autorizar o uso no projeto.`)}`;
 const mailtoContact = () => `mailto:${EMAIL}?subject=${encodeURIComponent('Contato — Pinte por Números')}`;
 
 /* ---------- cartão de desenho ---------- */
@@ -254,7 +255,7 @@ function adviceHtml(res, level, paper, minFont) {
   const minMm = minFont * 0.72 * g.mmPerPx;
   const sizeCm = `${(res.w * g.mmPerPx / 10).toFixed(0)} × ${(res.h * g.mmPerPx / 10).toFixed(0)} cm`;
   const hours = Math.max(1, Math.round((res.regions * 2) / 60));
-  const brush = { basico: 'chato nº 10–12 e redondo nº 6', medio: 'chato nº 8–10, redondo nº 4 e nº 2', dificil: 'redondo nº 2, nº 0 e um pincel liner/detalhe' }[level];
+  const brush = { basico: 'chato nº 10–12 e redondo nº 6', medio: 'chato nº 8–10, redondo nº 4 e nº 2', dificil: 'redondo nº 2, nº 0 e um pincel liner/detalhe', detalhado: 'redondo nº 1, nº 0, nº 00 e um liner (detalhes bem finos)' }[level];
   const warn = minMm < 2.2 ? `<div class="warn">Os menores números ficam com ~${minMm.toFixed(1)} mm de altura. Se for difícil de enxergar, escolha um papel maior ou um nível mais simples.</div>` : '';
   return `<ul>
     <li><b>Tamanho:</b> arte impressa em ${sizeCm} no papel ${paper} (${g.land ? 'paisagem' : 'retrato'}). Menor número: ~${minMm.toFixed(1)} mm.</li>
@@ -265,7 +266,7 @@ function adviceHtml(res, level, paper, minFont) {
     <li><b>Tempo estimado:</b> cerca de ${hours} h (${res.regions} regiões).</li></ul>${warn}`;
 }
 
-function buildResult({ title, level, res, original, custom }) {
+function buildResult({ title, level, res, original, custom, file }) {
   const state = { paper: LEVELS[level].paper };
   const line = renderLineArt(res, scaleFor(res), mk);
   const prev = renderPreview(res, scaleFor(res), mk);
@@ -279,6 +280,7 @@ function buildResult({ title, level, res, original, custom }) {
           <button type="button" data-t="line" class="on">Desenho numerado</button>
           <button type="button" data-t="prev">Resultado final</button>
           ${custom ? '<button type="button" data-t="orig">Imagem original</button>' : ''}
+          <button type="button" data-role="zoom" class="zoom">🔍 Ampliar</button>
         </div>
         <div class="stage" data-role="stage"></div>
       </div>
@@ -292,6 +294,12 @@ function buildResult({ title, level, res, original, custom }) {
             <button type="button" class="btn ghost small" data-role="dlPrev">Baixar resultado final (PNG)</button>
           </div></div>
         <div class="panel" data-role="advice"></div>
+        ${custom ? `<div class="panel bank"><h3>Mande para o banco gratuito</h3>
+          <p class="fine" style="margin-top:0">Gostou do resultado? Sugira esta imagem para o banco de desenhos grátis. Ela só entra depois que conferirmos autoria e direitos.</p>
+          <input type="text" data-role="btitle" maxlength="60" placeholder="Título (opcional)">
+          <label class="chk"><input type="checkbox" data-role="own"> Sou autor(a) da imagem ou ela é livre de direitos autorais, e autorizo o uso no projeto.</label>
+          <button type="button" class="btn teal small" data-role="send" disabled>Enviar para o banco</button>
+          <p class="fine">O envio é feito por e-mail: o arquivo vai para o seu app de e-mail ou de compartilhamento para você confirmar.</p></div>` : ''}
       </aside>
     </div>
     <section class="legend"><h2>Gabarito de cores</h2>${legendTable(res)}</section>`;
@@ -318,6 +326,26 @@ function buildResult({ title, level, res, original, custom }) {
       <section class="pp"><h2>${esc(title)} — gabarito de cores</h2>${legendTable(res)}</section>`;
     setTimeout(() => window.print(), 150);
   };
+  const zoomBtn = $('[data-role=zoom]', el);
+  zoomBtn.onclick = () => { const z = stage.classList.toggle('zoom'); zoomBtn.textContent = z ? '🔍 Ajustar à tela' : '🔍 Ampliar'; };
+  if (custom && file) {
+    const own = $('[data-role=own]', el), send = $('[data-role=send]', el), bt = $('[data-role=btitle]', el);
+    own.onchange = () => { send.disabled = !own.checked; };
+    send.onclick = async () => {
+      const info = { title: bt.value.trim(), level: LEVELS[level].label, fileName: file.name };
+      const text = `Sugestão para o banco gratuito do Pinte por Números${info.title ? ': ' + info.title : ''}. Nível sugerido: ${info.level}. Confirmo que sou o(a) autor(a) ou que a imagem é livre de direitos autorais.`;
+      try {
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: 'Sugestão de imagem — Pinte por Números', text });
+          toast('Obrigada pela sugestão!'); return;
+        }
+      } catch (e) { if (e && e.name === 'AbortError') return; }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast('Anexe o arquivo baixado ao e-mail que vai abrir');
+      setTimeout(() => { location.href = mailtoBank(info); }, 600);
+    };
+  }
   show('line'); refresh();
   return el;
 }
@@ -344,15 +372,16 @@ function initCreate() {
     try {
       const L = LEVELS[lvl.value];
       const bmp = await createImageBitmap(f);
-      const s = Math.min(1, L.side / Math.max(bmp.width, bmp.height));
+      let s = L.side / Math.max(bmp.width, bmp.height);
+      s = s > 1 ? Math.min(s, L.upscale || 1) : s; // fotos pequenas ganham resolução no nível Detalhado
       const w = Math.max(50, Math.round(bmp.width * s)), h = Math.max(50, Math.round(bmp.height * s));
       const cv = mk(w, h), ctx = cv.getContext('2d', { willReadFrequently: true });
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(bmp, 0, 0, w, h);
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bmp, 0, 0, w, h);
       const img = ctx.getImageData(0, 0, w, h);
       await tick();
       const res = generate(img.data, w, h, { ...L, K: Number(k.value) });
       out.innerHTML = '<div style="height:36px"></div>';
-      out.appendChild(buildResult({ title: 'Minha pintura numerada', level: lvl.value, res, original: cv, custom: true }));
+      out.appendChild(buildResult({ title: 'Minha pintura numerada', level: lvl.value, res, original: cv, custom: true, file: f }));
       out.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
       console.error(e);

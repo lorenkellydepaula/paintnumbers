@@ -15,3 +15,6 @@ npm i esbuild && node build.mjs   # gera dist/index.html
 
 ## Adicionar desenhos
 Em `js/presets.js`, adicione um item em `PRESETS` (`id`, `level`, `title`, `w`, `h`, `K`, `draw(ctx)`).
+
+## Níveis
+`basico`, `medio`, `dificil` e `detalhado` (estilo kit comercial: 24 cores, contorno suave, números miúdos). Ajustes em `js/core.js` (`LEVELS`).
