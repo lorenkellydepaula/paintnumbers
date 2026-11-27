@@ -286,3 +286,5 @@ table.pal td { padding: 8px 10px; border-top: 1px solid var(--line); vertical-al
 .bank input[type=text] { width: 100%; padding: 10px 12px; border: 1px solid #cfc5b3; border-radius: 12px; font: inherit; margin-bottom: 10px; }
 .chk { display: flex; gap: 10px; align-items: flex-start; font-size: .9rem; margin-bottom: 12px; cursor: pointer; }
 .chk input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--teal); flex: none; }
+
+.badge { position: absolute; top: 10px; left: 10px; background: var(--teal); color: #fff; font: 800 .68rem var(--sans); letter-spacing: .08em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; box-shadow: 0 2px 8px rgba(0,0,0,.2); }

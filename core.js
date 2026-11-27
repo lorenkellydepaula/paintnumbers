@@ -14,11 +14,12 @@ export const LEVELS = {
     label: 'Difícil', K: 18, side: 1200, rMin: 0.0085, minArea: 0.0004, blur: 1, modePasses: 1,
     paper: 'A3', desc: 'Muito detalhe e muitas cores. Melhor em A3 e com pincel de detalhe.',
   },
-  // estilo "kit comercial": alta resolução, muitas cores e regiões pequenas. Use em A2/A3 ou tela.
+  // estilo "kit comercial": alta resolução, muitas cores, regiões miúdas, linhas e números discretos.
   detalhado: {
-    label: 'Detalhado', K: 24, side: 1900, rMin: 0.0034, minArea: 0.00004, blur: 0, modePasses: 1,
-    paper: 'A2', desc: 'Estilo kit de pintura numerada: 24 cores, manchas orgânicas, linhas finas e números miúdos. Para A2, A3 ou tela.',
-    upscale: 4, minFontFrac: 0.0046, maxFontFrac: 0.0095, lineFrac: 0.0008, lineColor: '#7a7a7a', numColor: '#6a6a6a',
+    label: 'Detalhado', K: 28, side: 2400, rMin: 0.0014, minArea: 0.00002, thinKeep: 7, blur: 0, modePasses: 1,
+    paper: 'A2', desc: 'Estilo kit de pintura numerada: muitas cores, hastes e detalhes finos preservados, mais contraste, linhas leves e números miúdos. Para A2, A3 ou tela.',
+    upscale: 3, minFontFrac: 0.0034, maxFontFrac: 0.0066, lineFrac: 0.0006, lineColor: '#a6a6a6', numColor: '#8c8c8c',
+    enhance: { sharp: 1.0, clarity: 0.3, contrast: 1.07, sat: 1.04 },
   },
 };
 
@@ -87,6 +88,41 @@ function boxBlur(src, w, h, r) {
   return out;
 }
 
+/* ---------- realce: nitidez, contraste local, níveis e saturação ---------- */
+export const ENHANCE_DEFAULT = { sharp: 0.5, clarity: 0.2, contrast: 1.05, sat: 1.05 };
+export function enhance(src, w, h, o) {
+  const N = w * h;
+  const b1 = boxBlur(boxBlur(src, w, h, Math.max(1, Math.round(w * 0.0012))), w, h, Math.max(1, Math.round(w * 0.0012)));
+  const rb = Math.max(4, Math.round(w * 0.018));
+  const b2 = boxBlur(boxBlur(src, w, h, rb), w, h, rb);
+  const out = new Uint8ClampedArray(src.length);
+  const hist = new Uint32Array(256);
+  const tmp = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const k = i * 4;
+    for (let c = 0; c < 3; c++) {
+      const v = src[k + c];
+      tmp[i * 3 + c] = v + o.sharp * (v - b1[k + c]) + o.clarity * (v - b2[k + c]);
+    }
+    const l = 0.299 * tmp[i * 3] + 0.587 * tmp[i * 3 + 1] + 0.114 * tmp[i * 3 + 2];
+    hist[Math.max(0, Math.min(255, l | 0))]++;
+  }
+  // níveis automáticos (1% e 99%), com limite para não estourar fotos já contrastadas
+  let acc = 0, lo = 0, hi = 255;
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= N * 0.01) { lo = v; break; } }
+  acc = 0;
+  for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= N * 0.01) { hi = v; break; } }
+  lo = Math.min(lo, 60); hi = Math.max(hi, 195);
+  const gain = 255 / Math.max(1, hi - lo);
+  for (let i = 0; i < N; i++) {
+    let r = (tmp[i * 3] - lo) * gain, g = (tmp[i * 3 + 1] - lo) * gain, b = (tmp[i * 3 + 2] - lo) * gain;
+    r = (r - 128) * o.contrast + 128; g = (g - 128) * o.contrast + 128; b = (b - 128) * o.contrast + 128;
+    const l = 0.299 * r + 0.587 * g + 0.114 * b;
+    out[i * 4] = l + (r - l) * o.sat; out[i * 4 + 1] = l + (g - l) * o.sat; out[i * 4 + 2] = l + (b - l) * o.sat; out[i * 4 + 3] = 255;
+  }
+  return out;
+}
+
 /* ---------- k-means em Lab ---------- */
 export function quantize(rgba, orig, w, h, K, seed = 7) {
   const N = w * h;
@@ -95,9 +131,29 @@ export function quantize(rgba, orig, w, h, K, seed = 7) {
     const l = srgb2lab(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]);
     lab[i * 3] = l[0]; lab[i * 3 + 1] = l[1]; lab[i * 3 + 2] = l[2];
   }
-  const step = Math.max(1, Math.floor(N / 30000));
+  // amostra com mais peso onde há detalhe (bordas, hastes, brilhos): assim cores pequenas e importantes não somem
+  const edge = new Float32Array(N);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - 1), y1 = Math.min(h - 1, y + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - 1), x1 = Math.min(w - 1, x + 1);
+      const a = (y * w + x0) * 3, b = (y * w + x1) * 3, c = (y0 * w + x) * 3, d = (y1 * w + x) * 3;
+      edge[y * w + x] = Math.abs(lab[a] - lab[b]) + Math.abs(lab[c] - lab[d]) +
+        0.6 * (Math.abs(lab[a + 1] - lab[b + 1]) + Math.abs(lab[a + 2] - lab[b + 2]) + Math.abs(lab[c + 1] - lab[d + 1]) + Math.abs(lab[c + 2] - lab[d + 2]));
+    }
+  }
+  const probe = []; for (let i = 0; i < N; i += 37) probe.push(edge[i]);
+  probe.sort((p, q) => p - q);
+  const e95 = Math.max(1, probe[Math.floor(probe.length * 0.95)] || 1);
+  let totalW = 0;
+  for (let i = 0; i < N; i++) totalW += 1 + 5 * Math.min(1, edge[i] / e95);
+  const SAMPLES = 40000, stepW = totalW / SAMPLES;
   const sample = [];
-  for (let i = 0; i < N; i += step) sample.push(i);
+  let accW = 0, nextW = stepW / 2;
+  for (let i = 0; i < N; i++) {
+    accW += 1 + 5 * Math.min(1, edge[i] / e95);
+    if (accW >= nextW) { sample.push(i); nextW += stepW; }
+  }
   const S = sample.length;
   const rnd = mulberry32(seed);
   const centers = new Float64Array(K * 3);
@@ -251,7 +307,7 @@ function distTransform(comp, w, h) {
 }
 
 /* funde regiões pequenas/finas demais para caber um número legível */
-function simplify(labels, w, h, palLab, { minArea, rMin, maxPasses = 60 }) {
+function simplify(labels, w, h, palLab, { minArea, rMin, thinKeep = 0, maxPasses = 60 }) {
   for (let pass = 0; pass < maxPasses; pass++) {
     const { comp, n, pal, area } = components(labels, w, h);
     const dt = distTransform(comp, w, h);
@@ -260,7 +316,9 @@ function simplify(labels, w, h, palLab, { minArea, rMin, maxPasses = 60 }) {
     const small = new Uint8Array(n);
     let nSmall = 0;
     for (let c = 0; c < n; c++) {
-      if (area[c] < minArea || maxd[c] / 3 + 0.5 < rMin) { small[c] = 1; nSmall++; }
+      const thin = maxd[c] / 3 + 0.5 < rMin;
+      // fina mas comprida (haste, galho, contorno) é detalhe: só some se for pequena também
+      if (area[c] < minArea || (thin && area[c] < minArea * thinKeep)) { small[c] = 1; nSmall++; }
     }
     if (!nSmall || nSmall === n) break;
     // só as ~metade mais fina de cada vez: evita vai-e-volta entre duas regiões pequenas
@@ -307,15 +365,16 @@ function simplify(labels, w, h, palLab, { minArea, rMin, maxPasses = 60 }) {
 
 /* ---------- API principal ---------- */
 export function generate(rgba, w, h, params) {
-  const { K, blur = 0, rMin: rMinFrac, minArea: minAreaFrac, modePasses = 2 } = params;
+  const { K, blur = 0, rMin: rMinFrac, minArea: minAreaFrac, modePasses = 2, thinKeep = 0 } = params;
+  if (params.enhance) rgba = enhance(rgba, w, h, params.enhance);
   let work = rgba;
   if (blur > 0) work = boxBlur(boxBlur(rgba, w, h, blur), w, h, blur);
   const q = quantize(work, rgba, w, h, K);
   let labels = q.labels;
   for (let i = 0; i < modePasses; i++) labels = modeFilter(labels, w, h);
   const palLab = q.palette.map((c) => srgb2lab(c[0], c[1], c[2]));
-  const rMin = Math.max(3, rMinFrac * w);
-  labels = simplify(labels, w, h, palLab, { minArea: minAreaFrac * w * h, rMin });
+  const rMin = Math.max(thinKeep ? 2 : 3, rMinFrac * w);
+  labels = simplify(labels, w, h, palLab, { minArea: minAreaFrac * w * h, rMin, thinKeep, maxPasses: thinKeep ? 30 : 60 });
 
   // regiões finais e posição dos números
   const { comp, n, pal, area } = components(labels, w, h);

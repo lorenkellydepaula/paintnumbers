@@ -103,7 +103,7 @@ export function renderLineArt(res, scale, mk) {
   for (const n of numbers) {
     const fs = fontSize(n.r, w, res.minFontFrac || 0, res.maxFontFrac || 0.03);
     if (fs < minFont) minFont = fs;
-    ctx.font = `600 ${fs * scale}px Arial, Helvetica, sans-serif`;
+    ctx.font = `500 ${fs * scale}px Arial, Helvetica, sans-serif`;
     ctx.fillText(String(n.pal + 1), n.x * scale, n.y * scale + fs * scale * 0.04);
   }
   return { canvas: cv, minFont: minFont === Infinity ? 0 : minFont };
@@ -121,9 +121,10 @@ export function renderPreview(res, scale, mk) {
   sctx.putImageData(img, 0, 0);
   const cv = mk(Math.round(w * scale), Math.round(h * scale));
   const ctx = cv.getContext('2d');
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(small, 0, 0, cv.width, cv.height);
-  ctx.globalAlpha = 0.28;
+  ctx.globalAlpha = 0.10;
   drawEdges(ctx, res, scale, Math.max(0.8, w * (res.lineFrac || 1 / 800)), '#000');
   ctx.globalAlpha = 1;
   return cv;

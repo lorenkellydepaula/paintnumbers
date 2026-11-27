@@ -1,7 +1,10 @@
 {
   "name": "pinte-por-numeros",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "Gerador gratuito de pinturas numeradas (tela numerada) direto no navegador."
+  "description": "Gerador gratuito de pinturas numeradas (tela numerada) direto no navegador.",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": { "@vercel/blob": "^2.9.0" },
+  "devDependencies": { "esbuild": "^0.28.2" }
 }

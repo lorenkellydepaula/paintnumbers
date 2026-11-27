@@ -1,20 +1,23 @@
 # Pinte por Números
 
-Site estático (HTML + CSS + JavaScript puro). Toda a conversão acontece no navegador.
+Site (HTML + CSS + JS puro) com conversão feita no navegador e um pequeno banco de imagens da comunidade (funções em `api/`).
 
-## Abrir / publicar
-- **Só abrir:** dê duplo clique em `dist/index.html` (arquivo único, funciona sem servidor).
-- **Vercel:** publique a pasta `dist` (Framework: Other, sem build).
+## Publicar no Vercel
+1. Suba esta pasta para o GitHub e importe o repositório no Vercel (Framework: Other). O `vercel.json` já manda gerar e servir `dist/`.
+2. **Ative o banco de imagens:** no projeto do Vercel, aba *Storage* → *Create* → **Blob** → conecte ao projeto. Isso cria sozinho a variável `BLOB_READ_WRITE_TOKEN`.
+3. (Recomendado) Em *Settings → Environment Variables*, crie `ADMIN_KEY` com uma senha sua, para poder apagar imagens.
+4. Faça um novo deploy (*Redeploy*).
 
-## Editar e gerar de novo
-Os fontes ficam em `index.html`, `css/style.css` e `js/*.js`. Depois de editar:
-```bash
-npm i esbuild && node build.mjs   # gera dist/index.html
-```
-(O `build.mjs` usa o caminho da pasta; ajuste a variável `root` se mover o projeto.)
+Sem o passo 2 o site funciona normalmente; só o botão "Publicar nos exemplos" cai no plano B (envio por e-mail).
 
-## Adicionar desenhos
-Em `js/presets.js`, adicione um item em `PRESETS` (`id`, `level`, `title`, `w`, `h`, `K`, `draw(ctx)`).
+## Remover uma imagem do banco
+Abra no navegador (troque ID e SENHA; o ID aparece na URL da imagem em `/api/bank?img=ID`):
 
-## Níveis
-`basico`, `medio`, `dificil` e `detalhado` (estilo kit comercial: 24 cores, contorno suave, números miúdos). Ajustes em `js/core.js` (`LEVELS`).
+    https://SEU-SITE.vercel.app/api/bank?id=ID&key=SENHA   (método DELETE)
+
+Ou apague direto em *Storage → Blob*, na pasta `bank/`.
+
+## Desenvolvimento
+    npm install
+    npm run build      # gera dist/index.html (arquivo único)
+Fontes: `index.html`, `css/style.css`, `js/*.js`. Níveis em `js/core.js` (`LEVELS`).

@@ -1,4 +1,4 @@
-import { generate, LEVELS } from './core.js';
+import { generate, LEVELS, ENHANCE_DEFAULT } from './core.js';
 import { renderLineArt, renderPreview } from './render.js';
 import { CATALOGS, suggest } from './paints.js';
 import { PRESETS, drawPreset } from './presets.js';
@@ -6,6 +6,33 @@ import { PRESETS, drawPreset } from './presets.js';
 const EMAIL = 'lorenkellydepaula@gmail.com';
 const PIX_KEY = '934890fd-f757-4745-a609-48dea7ce1cee';
 const PAPERS = { A4: { w: 210, h: 297 }, A3: { w: 297, h: 420 }, A2: { w: 420, h: 594 } };
+
+let community = [];
+const normItem = (it) => ({ ...it, community: true, src: '/api/bank?img=' + it.id });
+const allItems = () => [...community, ...PRESETS];
+const findItem = (id) => allItems().find((x) => x.id === id);
+function rerender() {
+  ['#exFilters', '#dlFilters'].forEach((sel) => { const b = $(sel + ' [aria-pressed="true"]'); if (b) b.click(); });
+  const c = $('#statCount'); if (c) c.textContent = allItems().length;
+}
+function addCommunity(item) { community.unshift(normItem(item)); rerender(); }
+async function loadCommunity() {
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch('/api/bank', { signal: ctl.signal }); clearTimeout(t);
+    if (!r.ok) return;
+    const j = await r.json();
+    community = (j.items || []).map(normItem); rerender();
+  } catch { /* sem servidor (ex.: arquivo aberto direto): só os desenhos do banco fixo */ }
+}
+async function submitToBank({ title, level, K, original }) {
+  const m = Math.min(1, 1800 / Math.max(original.width, original.height));
+  const c = mk(Math.round(original.width * m), Math.round(original.height * m));
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(original, 0, 0, c.width, c.height);
+  const r = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, level, K, image: c.toDataURL('image/jpeg', 0.86) }) });
+  if (!r.ok) throw new Error('submit ' + r.status);
+  return (await r.json()).item;
+}
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -22,13 +49,32 @@ function toast(msg) {
 
 /* ---------- geração e cache dos desenhos prontos ---------- */
 const presetCache = new Map();
+function processSource(src, sw, sh, level, K) {
+  const L = LEVELS[level];
+  let s = L.side / Math.max(sw, sh);
+  s = s > 1 ? Math.min(s, L.upscale || 1) : s; // fotos pequenas ganham resolução no nível Detalhado
+  const w = Math.max(50, Math.round(sw * s)), h = Math.max(50, Math.round(sh * s));
+  const cv = mk(w, h), ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(src, 0, 0, w, h);
+  const img = ctx.getImageData(0, 0, w, h);
+  const res = generate(img.data, w, h, { ...L, K, enhance: L.enhance || ENHANCE_DEFAULT });
+  return { res, original: cv };
+}
 async function runPreset(p) {
   if (presetCache.has(p.id)) return presetCache.get(p.id);
   await tick();
-  const cv = drawPreset(p, mk);
-  const img = cv.getContext('2d').getImageData(0, 0, p.w, p.h);
-  const res = generate(img.data, p.w, p.h, { ...LEVELS[p.level], K: p.K, blur: 0 });
-  const out = { res, original: cv };
+  let out;
+  if (p.community) {
+    const r = await fetch(p.src);
+    if (!r.ok) throw new Error('imagem indisponível');
+    const bmp = await createImageBitmap(await r.blob());
+    out = processSource(bmp, bmp.width, bmp.height, p.level, p.K);
+  } else {
+    const cv = drawPreset(p, mk);
+    const img = cv.getContext('2d').getImageData(0, 0, p.w, p.h);
+    const res = generate(img.data, p.w, p.h, { ...LEVELS[p.level], K: p.K, blur: 0 });
+    out = { res, original: cv };
+  }
   presetCache.set(p.id, out);
   return out;
 }
@@ -67,9 +113,12 @@ const mailtoContact = () => `mailto:${EMAIL}?subject=${encodeURIComponent('Conta
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const ICON_DL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>';
 function presetCard(p) {
+  const img = p.community
+    ? `<img class="thumb" loading="lazy" alt="${esc(p.title)}" src="${p.src}">`
+    : `<img class="thumb" data-thumb="${p.id}" alt="${esc(p.title)}" src="${BLANK}">`;
   return `<article class="card">
     <button class="tw" type="button" data-open="${p.id}" aria-label="Abrir ${esc(p.title)}">
-      <img class="thumb" data-thumb="${p.id}" alt="${esc(p.title)}" src="${BLANK}"><span class="hov">Ver e pintar</span>
+      ${img}<span class="hov">Ver e pintar</span>${p.community ? '<span class="badge">Comunidade</span>' : ''}
     </button>
     <div class="pad">${levelTag(p.level)}
       <h3>${esc(p.title)}</h3>
@@ -110,7 +159,7 @@ function initCarousel(root) {
 }
 
 function filterBar(el, onPick, withAll = true) {
-  const opts = [...(withAll ? [['todos', 'Todos']] : []), ...LEVEL_KEYS.map((l) => [l, LEVELS[l].label])];
+  const opts = [...(withAll ? [['todos', 'Todos']] : []), ...Object.keys(LEVELS).map((l) => [l, LEVELS[l].label])];
   el.innerHTML = opts.map(([k, t]) => `<button type="button" class="chipbtn" data-f="${k}" aria-pressed="false">${t}</button>`).join('');
   const set = (k) => { $$('button', el).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === k))); onPick(k); };
   el.addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (b) set(b.dataset.f); });
@@ -190,7 +239,7 @@ function downloadCanvas(cv, name) {
   }, 'image/png');
 }
 async function downloadPreset(btn) {
-  const p = PRESETS.find((x) => x.id === btn.dataset.dl);
+  const p = findItem(btn.dataset.dl);
   const old = btn.innerHTML; btn.textContent = 'Gerando…'; btn.disabled = true;
   try {
     const { res } = await runPreset(p);
@@ -214,7 +263,7 @@ function closeModal() {
   if (lastFocus && lastFocus.focus) lastFocus.focus();
 }
 async function openPreset(id) {
-  const p = PRESETS.find((x) => x.id === id);
+  const p = findItem(id);
   const l = document.createElement('div');
   l.innerHTML = '<div class="loading"><div class="spinner"></div>Gerando a pintura…</div>';
   openModal(l);
@@ -266,7 +315,7 @@ function adviceHtml(res, level, paper, minFont) {
     <li><b>Tempo estimado:</b> cerca de ${hours} h (${res.regions} regiões).</li></ul>${warn}`;
 }
 
-function buildResult({ title, level, res, original, custom, file }) {
+function buildResult({ title, level, res, original, custom, file, K }) {
   const state = { paper: LEVELS[level].paper };
   const line = renderLineArt(res, scaleFor(res), mk);
   const prev = renderPreview(res, scaleFor(res), mk);
@@ -278,7 +327,7 @@ function buildResult({ title, level, res, original, custom, file }) {
       <div>
         <div class="tabs" role="tablist">
           <button type="button" data-t="line" class="on">Desenho numerado</button>
-          <button type="button" data-t="prev">Resultado final</button>
+          <button type="button" data-t="prev">Gabarito da foto</button>
           ${custom ? '<button type="button" data-t="orig">Imagem original</button>' : ''}
           <button type="button" data-role="zoom" class="zoom">🔍 Ampliar</button>
         </div>
@@ -291,15 +340,15 @@ function buildResult({ title, level, res, original, custom, file }) {
           <div class="btn-col">
             <button type="button" class="btn" data-role="print">Imprimir / Salvar PDF</button>
             <button type="button" class="btn ghost small" data-role="dlLine">Baixar desenho (PNG)</button>
-            <button type="button" class="btn ghost small" data-role="dlPrev">Baixar resultado final (PNG)</button>
+            <button type="button" class="btn ghost small" data-role="dlPrev">Baixar gabarito da foto (PNG)</button>
           </div></div>
         <div class="panel" data-role="advice"></div>
         ${custom ? `<div class="panel bank"><h3>Mande para o banco gratuito</h3>
-          <p class="fine" style="margin-top:0">Gostou do resultado? Sugira esta imagem para o banco de desenhos grátis. Ela só entra depois que conferirmos autoria e direitos.</p>
+          <p class="fine" style="margin-top:0">Gostou do resultado? Publique esta imagem no banco de desenhos grátis: ela aparece <b>automaticamente nos exemplos</b> para todo mundo pintar.</p>
           <input type="text" data-role="btitle" maxlength="60" placeholder="Título (opcional)">
           <label class="chk"><input type="checkbox" data-role="own"> Sou autor(a) da imagem ou ela é livre de direitos autorais, e autorizo o uso no projeto.</label>
-          <button type="button" class="btn teal small" data-role="send" disabled>Enviar para o banco</button>
-          <p class="fine">O envio é feito por e-mail: o arquivo vai para o seu app de e-mail ou de compartilhamento para você confirmar.</p></div>` : ''}
+          <button type="button" class="btn teal small" data-role="send" disabled>Publicar nos exemplos</button>
+          <p class="fine">Só publique imagens suas ou livres de direitos autorais. Imagens inadequadas serão removidas.</p></div>` : ''}
       </aside>
     </div>
     <section class="legend"><h2>Gabarito de cores</h2>${legendTable(res)}</section>`;
@@ -317,12 +366,14 @@ function buildResult({ title, level, res, original, custom, file }) {
   const refresh = () => { $('[data-role=advice]', el).innerHTML = `<h3>Recomendações de impressão</h3>${adviceHtml(res, level, state.paper, line.minFont)}`; };
   paperSel.onchange = () => { state.paper = paperSel.value; refresh(); };
   $('[data-role=dlLine]', el).onclick = () => { downloadCanvas(line.canvas, 'pintura-numerada.png'); toast('Download iniciado'); };
-  $('[data-role=dlPrev]', el).onclick = () => { downloadCanvas(prev, 'pintura-resultado-final.png'); toast('Download iniciado'); };
+  $('[data-role=dlPrev]', el).onclick = () => { downloadCanvas(prev, 'pintura-gabarito-da-foto.png'); toast('Download iniciado'); };
   $('[data-role=print]', el).onclick = () => {
     const g = paperGeom(res, state.paper);
     $('#page-style').textContent = `@page { size: ${g.pw}mm ${g.ph}mm; margin: 10mm; }`;
     const artH = g.ph - 22;
+    const refUrl = prev.toDataURL('image/jpeg', 0.92);
     $('#print-root').innerHTML = `<section class="pp"><div class="pp-art" style="height:${artH}mm"><img alt="" src="${line.canvas.toDataURL('image/png')}"></div></section>
+      <section class="pp"><h2>${esc(title)} — gabarito da foto</h2><p class="fine">Como a pintura deve ficar quando terminada. Use como guia de cores e de sombras.</p><div class="pp-art" style="height:${artH - 16}mm"><img alt="" src="${refUrl}"></div></section>
       <section class="pp"><h2>${esc(title)} — gabarito de cores</h2>${legendTable(res)}</section>`;
     setTimeout(() => window.print(), 150);
   };
@@ -333,16 +384,28 @@ function buildResult({ title, level, res, original, custom, file }) {
     own.onchange = () => { send.disabled = !own.checked; };
     send.onclick = async () => {
       const info = { title: bt.value.trim(), level: LEVELS[level].label, fileName: file.name };
+      const label = send.textContent;
+      send.disabled = true; send.textContent = 'Publicando…';
+      try {
+        const item = await submitToBank({ title: info.title || 'Minha pintura', level, K: K || res.palette.length, original });
+        addCommunity(item);
+        send.textContent = 'Publicada ✓';
+        const note = send.nextElementSibling;
+        if (note) note.innerHTML = 'Pronto! Sua imagem já está nos <a href="#exemplos">exemplos</a>.';
+        toast('Publicada nos exemplos!');
+        return;
+      } catch (e) { console.warn(e); send.disabled = false; send.textContent = label; }
+      // plano B: sem servidor disponível, manda por e-mail/compartilhamento
+      toast('Publicação automática indisponível. Vamos enviar por e-mail.');
       const text = `Sugestão para o banco gratuito do Pinte por Números${info.title ? ': ' + info.title : ''}. Nível sugerido: ${info.level}. Confirmo que sou o(a) autor(a) ou que a imagem é livre de direitos autorais.`;
       try {
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           await navigator.share({ files: [file], title: 'Sugestão de imagem — Pinte por Números', text });
-          toast('Obrigada pela sugestão!'); return;
+          return;
         }
       } catch (e) { if (e && e.name === 'AbortError') return; }
       const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      toast('Anexe o arquivo baixado ao e-mail que vai abrir');
       setTimeout(() => { location.href = mailtoBank(info); }, 600);
     };
   }
@@ -353,8 +416,8 @@ function buildResult({ title, level, res, original, custom, file }) {
 /* ---------- criar a sua ---------- */
 function initCreate() {
   const lvl = $('#lvl'), k = $('#k'), kOut = $('#kOut'), file = $('#file'), drop = $('#drop'), out = $('#out');
-  lvl.innerHTML = Object.entries(LEVELS).map(([key, v]) => `<option value="${key}" ${key === 'medio' ? 'selected' : ''}>${v.label} (~${v.K} cores)</option>`).join('');
-  k.value = LEVELS.medio.K; kOut.textContent = k.value;
+  lvl.innerHTML = Object.entries(LEVELS).map(([key, v]) => `<option value="${key}" ${key === 'detalhado' ? 'selected' : ''}>${v.label}${key === 'detalhado' ? ' — como nos kits (recomendado)' : ''} (~${v.K} cores)</option>`).join('');
+  k.value = LEVELS.detalhado.K; kOut.textContent = k.value;
   let current = null;
   lvl.onchange = () => { k.value = LEVELS[lvl.value].K; kOut.textContent = k.value; if (current) run(current); };
   k.oninput = () => { kOut.textContent = k.value; };
@@ -370,18 +433,11 @@ function initCreate() {
     out.scrollIntoView({ behavior: 'smooth', block: 'center' });
     await tick();
     try {
-      const L = LEVELS[lvl.value];
       const bmp = await createImageBitmap(f);
-      let s = L.side / Math.max(bmp.width, bmp.height);
-      s = s > 1 ? Math.min(s, L.upscale || 1) : s; // fotos pequenas ganham resolução no nível Detalhado
-      const w = Math.max(50, Math.round(bmp.width * s)), h = Math.max(50, Math.round(bmp.height * s));
-      const cv = mk(w, h), ctx = cv.getContext('2d', { willReadFrequently: true });
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bmp, 0, 0, w, h);
-      const img = ctx.getImageData(0, 0, w, h);
       await tick();
-      const res = generate(img.data, w, h, { ...L, K: Number(k.value) });
+      const { res, original: cv } = processSource(bmp, bmp.width, bmp.height, lvl.value, Number(k.value));
       out.innerHTML = '<div style="height:36px"></div>';
-      out.appendChild(buildResult({ title: 'Minha pintura numerada', level: lvl.value, res, original: cv, custom: true, file: f }));
+      out.appendChild(buildResult({ title: 'Minha pintura numerada', level: lvl.value, res, original: cv, custom: true, file: f, K: Number(k.value) }));
       out.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
       console.error(e);
@@ -393,7 +449,7 @@ function initCreate() {
 /* ---------- inicialização ---------- */
 function init() {
   // textos dos níveis, e-mails e Pix
-  LEVEL_KEYS.forEach((l) => { $('#lv-' + l).textContent = LEVELS[l].desc + ` Cerca de ${LEVELS[l].K} cores.`; });
+  Object.keys(LEVELS).forEach((l) => { $('#lv-' + l).textContent = LEVELS[l].desc + ` Cerca de ${LEVELS[l].K} cores.`; });
   $('#pixKey').textContent = PIX_KEY;
   $$('#suggestLink, #suggestBtn').forEach((a) => (a.href = mailtoSuggest()));
   $('#contactBtn').href = mailtoContact(); $('#footMail').href = mailtoContact();
@@ -439,7 +495,7 @@ function init() {
 
   // carrossel de exemplos
   const exCar = initCarousel($('#exCar'));
-  const setEx = filterBar($('#exFilters'), (f) => exCar.set(PRESETS.filter((p) => f === 'todos' || p.level === f).map(presetCard).join('')));
+  const setEx = filterBar($('#exFilters'), (f) => exCar.set(allItems().filter((p) => f === 'todos' || p.level === f).map(presetCard).join('')));
   $$('[data-filter]').forEach((a) => a.addEventListener('click', () => setEx(a.dataset.filter)));
 
   // carrossel de materiais
@@ -447,7 +503,7 @@ function init() {
 
   // downloads
   const grid = $('#dlGrid');
-  filterBar($('#dlFilters'), (f) => { grid.innerHTML = PRESETS.filter((p) => f === 'todos' || p.level === f).map(presetCard).join(''); fillThumbs(grid); });
+  filterBar($('#dlFilters'), (f) => { grid.innerHTML = allItems().filter((p) => f === 'todos' || p.level === f).map(presetCard).join(''); fillThumbs(grid); });
 
   // cliques em cartões (delegação)
   document.addEventListener('click', (e) => {
@@ -457,5 +513,7 @@ function init() {
 
   initCreate();
   initCompare();
+  $('#statCount').textContent = allItems().length;
+  loadCommunity();
 }
 init();
