@@ -1,0 +1,7 @@
+{
+  "name": "pinte-por-numeros",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Gerador gratuito de pinturas numeradas (tela numerada) direto no navegador."
+}
